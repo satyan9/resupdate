@@ -1,4 +1,5 @@
 // ATS Scoring & Keyword Diagnostic Engine
+import { hasKeyword } from './keywordExtractor.js';
 
 /**
  * Evaluates an ATS compatibility and keyword match score between a resume object and extracted JD keywords
@@ -40,13 +41,9 @@ export function calculateATSScore(resume, jdKeywords = []) {
   let totalKeywordWeight = 0;
 
   jdKeywords.forEach(kw => {
-    const term = kw.name.toLowerCase();
-    // Word boundary or flexible match for acronyms
-    const regex = new RegExp(`(^|[^a-zA-Z0-9_])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-zA-Z0-9_]|$)`, 'i');
-    
     totalKeywordWeight += kw.weight;
 
-    if (regex.test(fullResumeText)) {
+    if (hasKeyword(fullResumeText, kw.name)) {
       matchedKeywords.push(kw.name);
       earnedKeywordWeight += kw.weight;
     } else {
@@ -59,15 +56,15 @@ export function calculateATSScore(resume, jdKeywords = []) {
     ? Math.round((earnedKeywordWeight / totalKeywordWeight) * 100) 
     : 0;
 
-  // 2. Experience Alignment (Check if target role or keywords appear inside bullet points)
+  // 2. Experience Alignment (Check if JD keywords appear inside Work Experience / Project bullet points)
   let bulletKeywordHits = 0;
-  const allBullets = (resume.experience || []).flatMap(e => e.bullets || []).join(' ').toLowerCase();
+  const allBullets = (resume.experience || []).flatMap(e => e.bullets || []).join(' ');
   jdKeywords.forEach(kw => {
-    if (allBullets.includes(kw.name.toLowerCase())) {
+    if (hasKeyword(allBullets, kw.name)) {
       bulletKeywordHits++;
     }
   });
-  const experienceAlignment = Math.min(100, Math.round((bulletKeywordHits / Math.max(1, jdKeywords.length * 0.42)) * 100));
+  const experienceAlignment = Math.min(100, Math.round((bulletKeywordHits / Math.max(1, jdKeywords.length * 0.65)) * 100));
 
   // 3. Format Health (ATS Compliance Rules)
   let formatScore = 100;
@@ -80,7 +77,7 @@ export function calculateATSScore(resume, jdKeywords = []) {
   const softKeywords = jdKeywords.filter(k => k.category === "Architecture & Methodologies" || k.category === "Leadership & Collaboration");
   let softHits = 0;
   softKeywords.forEach(kw => {
-    if (fullResumeText.includes(kw.name.toLowerCase())) softHits++;
+    if (hasKeyword(fullResumeText, kw.name)) softHits++;
   });
   const methodologiesScore = softKeywords.length > 0 
     ? Math.round((softHits / softKeywords.length) * 100) 

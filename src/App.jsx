@@ -9,7 +9,7 @@ import ResumeViewer from './components/ResumeViewer';
 import JDProjectImpactCard from './components/JDProjectImpactCard';
 import { ApiKeyModal, HelpModal } from './components/Modals';
 
-import { extractJDKeywords } from './utils/keywordExtractor';
+import { extractJDKeywords, hasKeyword } from './utils/keywordExtractor';
 import { calculateATSScore } from './utils/atsScorer';
 import { tailorResumeAlgorithmic, tailorResumeWithGemini } from './utils/tailorEngine';
 import { Sparkles, ArrowRight, RotateCcw, CheckCircle2, ShieldAlert } from 'lucide-react';
@@ -73,9 +73,9 @@ export default function App() {
   // Project Skills Coverage Diagnostics (Stage 1 & Stage 2 optimization plan)
   const projectSkillsDiagnostics = useMemo(() => {
     if (!resume || jdAnalysis.keywords.length === 0) return { presentInProjects: [], missingInProjects: [] };
-    const allProjectBulletsText = (resume.experience || []).flatMap(e => e.bullets || []).join(' ').toLowerCase();
-    const presentInProjects = jdAnalysis.keywords.filter(k => allProjectBulletsText.includes(k.name.toLowerCase()));
-    const missingInProjects = jdAnalysis.keywords.filter(k => !allProjectBulletsText.includes(k.name.toLowerCase()));
+    const allProjectBulletsText = (resume.experience || []).flatMap(e => e.bullets || []).join(' ');
+    const presentInProjects = jdAnalysis.keywords.filter(k => hasKeyword(allProjectBulletsText, k.name));
+    const missingInProjects = jdAnalysis.keywords.filter(k => !hasKeyword(allProjectBulletsText, k.name));
     return { presentInProjects, missingInProjects };
   }, [resume, jdAnalysis]);
 

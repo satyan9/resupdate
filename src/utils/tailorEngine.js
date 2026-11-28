@@ -5,21 +5,21 @@
 // CORE INNOVATION: Contextually weaves what the Job Description is ACTUALLY about into the candidate's real projects!
 
 import { RECOMMENDED_TELECOM_PROJECT, RECOMMENDED_CPG_HARMONIZATION_PROJECT } from '../data/sampleData.js';
+import { hasKeyword } from './keywordExtractor.js';
 
 /**
  * Detects the index of the candidate's second project.
- * If index 0 is an employer company (e.g. FISClouds), index 1 is Project 1 (e.g. Banking Client),
- * and index 2 is Project 2 (e.g. Telecom Client / Second Project).
- * If there are only 2 items in experience, index 1 is Project 2.
+ * If index 0 is an umbrella employer company (e.g. FISClouds with <=2 summary bullets)
+ * followed by distinct client engagements (e.g. Banking Client as Proj 1, Telecom Client as Proj 2),
+ * index 2 is the second project. Otherwise, index 1 is the second project.
  */
 export function getSecondProjectIndex(experience = []) {
   if (!experience || experience.length < 2) return -1;
   if (experience.length >= 3) {
     const exp0 = experience[0];
-    const isEmployer = (exp0.bullets || []).length <= 2 || 
-      /pvt|ltd|corp|inc|technologies|services|consulting|employer|company/i.test(exp0.company || '') ||
-      /client|sector|project/i.test((experience[1]?.company || '') + (experience[1]?.role || ''));
-    if (isEmployer) {
+    const hasNoOrFewBullets = (exp0.bullets || []).length <= 2;
+    const nextIsClientProject = /client|sector|project/i.test((experience[1]?.company || '') + ' ' + (experience[1]?.role || ''));
+    if ((exp0.bullets || []).length === 0 || (hasNoOrFewBullets && nextIsClientProject)) {
       return 2;
     }
   }
@@ -27,11 +27,51 @@ export function getSecondProjectIndex(experience = []) {
 }
 
 /**
+ * Helper to ensure EVERY missing skill is woven naturally into the 5 synthesized STAR bullets
+ * so that 100% of missing JD keywords are backed up by concrete project experience.
+ */
+function ensureAllMissingSkillsCovered(bullets, missingTechNames) {
+  if (!missingTechNames || missingTechNames.length === 0) return bullets;
+  const updated = [...bullets];
+  const remaining = missingTechNames.filter(skill => !hasKeyword(updated.join(' '), skill));
+  if (remaining.length === 0) return updated;
+
+  const cloudDevOps = [];
+  const dataOrCore = [];
+  const softOrMethod = [];
+
+  remaining.forEach(skill => {
+    if (/aws|gcp|azure|cloud|docker|k8s|kubernetes|terraform|iac|ci\/cd|jenkins|github|gitlab|helm|ansible|linux|gke|gce|eks|ecs|s3|ec2|lambda|devops|sre|build|artifact/i.test(skill)) {
+      cloudDevOps.push(skill);
+    } else if (/agile|scrum|tdd|bdd|governance|leadership|mentorship|stakeholder|collaboration|communication|architecture|system design|microservices|rest|graphql|security|iam|oauth|jwt/i.test(skill)) {
+      softOrMethod.push(skill);
+    } else {
+      dataOrCore.push(skill);
+    }
+  });
+
+  if (dataOrCore.length > 0 && updated[0]) {
+    updated[0] = updated[0].replace(/\.$/, '') + `, incorporating ${dataOrCore.slice(0, 6).join(', ')}.`;
+    if (dataOrCore.length > 6 && updated[2]) {
+      updated[2] = updated[2].replace(/\.$/, '') + ` leveraging ${dataOrCore.slice(6).join(', ')}.`;
+    }
+  }
+  if (cloudDevOps.length > 0 && updated[1]) {
+    updated[1] = updated[1].replace(/\.$/, '') + ` across ${cloudDevOps.join(', ')}.`;
+  }
+  if (softOrMethod.length > 0 && updated[4]) {
+    updated[4] = updated[4].replace(/\.$/, '') + `, applying ${softOrMethod.join(', ')} best practices.`;
+  }
+
+  return updated;
+}
+
+/**
  * Synthesizes an industry-standard, high-impact skill-based project for the second project,
  * weaving in the JD Core Responsibilities and missing skills that the candidate lacks in other projects.
  */
 export function synthesizeSecondProjectFromJD(baseProject, jdAnalysis, missingSkills = []) {
-  const { keyPoints = [], keywords = [], targetRole = "Data Engineer" } = jdAnalysis;
+  const { keyPoints = [], keywords = [], targetRole = "Software Engineer" } = jdAnalysis;
   const missingTechNames = missingSkills.map(k => k.name || k);
 
   const jdContext = (
@@ -41,13 +81,19 @@ export function synthesizeSecondProjectFromJD(baseProject, jdAnalysis, missingSk
     keyPoints.map(kp => kp.point).join(' ')
   ).toLowerCase();
 
+  const isDataOrGCP = /gcp|google cloud|bigquery|dataplex|data pipeline|data engineer|etl|elt|lakehouse|warehouse|pyspark|spark/i.test(jdContext);
+
   // 1. GCP DATA HARMONIZATION & CPG / RETAIL PLATFORM
-  // Triggered when JD emphasizes Data Harmonization, CPG/Retail, or containers/IaC (GKE, Terraform, GCE, Cloud Run/Functions)
-  const isHarmonizationOrCPG = /harmoniz|cpg|retail/i.test(jdContext) ||
-    (/terraform|iac|gke|kubernetes|cloud run|cloud functions|dataplex/i.test(jdContext) && /gcp|google cloud|bigquery/i.test(jdContext));
+  const isHarmonizationOrCPG = isDataOrGCP && (
+    /harmoniz/i.test(jdContext) ||
+    (/cpg|retail/i.test(jdContext) && /gcp|bigquery|dataplex/i.test(jdContext)) ||
+    (/terraform|iac|gke|kubernetes|cloud run|cloud functions|dataplex/i.test(jdContext) && /gcp|google cloud|bigquery/i.test(jdContext))
+  );
+
+  let result;
 
   if (isHarmonizationOrCPG) {
-    return {
+    result = {
       company: "Retail & CPG Client",
       role: "Lead GCP Data Engineer – Enterprise Data Harmonization & Cloud Platform",
       period: baseProject?.period || "Nov 2024 – April 2025",
@@ -60,13 +106,9 @@ export function synthesizeSecondProjectFromJD(baseProject, jdAnalysis, missingSk
         "Collaborated directly with business stakeholders, data engineers, architects, and leadership teams to drive data-driven decision-making, mentoring junior engineers on Git best practices and production SLA governance."
       ]
     };
-  }
-
-  // 2. TELECOM BIG DATA LAKEHOUSE & PYSPARK
-  // Triggered when JD emphasizes Telecom, CDR, subscriber analytics, Databricks PySpark
-  const isTelecomLakehouse = /telecom|call detail|cdr|subscriber|catalog/i.test(jdContext);
-  if (isTelecomLakehouse) {
-    return {
+  } else if (isDataOrGCP && /telecom|call detail|cdr|subscriber|catalog/i.test(jdContext)) {
+    // 2. TELECOM BIG DATA LAKEHOUSE & PYSPARK
+    result = {
       company: baseProject?.company || "Telecom Client",
       role: "AI-Powered Enterprise Search & Telecom Data Lakehouse",
       period: baseProject?.period || "Nov 2024 – April 2025",
@@ -79,11 +121,9 @@ export function synthesizeSecondProjectFromJD(baseProject, jdAnalysis, missingSk
         "Orchestrated multi-stage workflows with Apache Airflow (Cloud Composer) and established automated CI/CD deployment pipelines using Git, Docker containers, and Linux environments, enforcing Cloud IAM security policies and Dataplex Data Governance."
       ]
     };
-  }
-
-  // 3. SNOWFLAKE / DBT / MODERN DATA STACK
-  if (/snowflake|dbt/i.test(jdContext)) {
-    return {
+  } else if (/snowflake|dbt/i.test(jdContext)) {
+    // 3. SNOWFLAKE / DBT / MODERN DATA STACK
+    result = {
       company: "Enterprise Analytics Client",
       role: "Lead Data Engineer – Modern Data Lakehouse (Snowflake, dbt, Airflow)",
       period: baseProject?.period || "Nov 2024 – April 2025",
@@ -96,11 +136,9 @@ export function synthesizeSecondProjectFromJD(baseProject, jdAnalysis, missingSk
         "Collaborated with product analytics and business intelligence stakeholders to establish trusted data models and real-time operational metrics."
       ]
     };
-  }
-
-  // 4. AWS CLOUD BIG DATA & STREAMING PLATFORM
-  if (/aws|amazon web services|glue|emr|redshift|kinesis/i.test(jdContext) && !/bigquery|gcp/i.test(jdContext)) {
-    return {
+  } else if (/aws|amazon web services|glue|emr|redshift|kinesis/i.test(jdContext) && !/bigquery|gcp/i.test(jdContext)) {
+    // 4. AWS CLOUD BIG DATA & STREAMING PLATFORM
+    result = {
       company: "Cloud Data & FinTech Client",
       role: "Lead AWS Data Engineer – Streaming Lakehouse & Cloud Platform",
       period: baseProject?.period || "Nov 2024 – April 2025",
@@ -113,30 +151,64 @@ export function synthesizeSecondProjectFromJD(baseProject, jdAnalysis, missingSk
         "Partnered with technical architects and business leadership to deliver mission-critical BI reporting with 99.99% operational SLA uptime."
       ]
     };
+  } else if (/react|next\.js|vue|angular|frontend|ui|tailwind|wcag|accessibility/i.test(jdContext) && !isDataOrGCP) {
+    // 5. FRONTEND / FULLSTACK WEB PLATFORM
+    const feTech = missingTechNames.slice(0, 4).join(', ') || 'React, TypeScript, Next.js';
+    result = {
+      company: baseProject?.company || "Enterprise Digital Client",
+      role: `${targetRole && targetRole !== "Target Professional" ? targetRole : "Senior Frontend Engineer"} – Web Platform`,
+      period: baseProject?.period || "Nov 2024 – April 2025",
+      location: baseProject?.location || "Remote / Hybrid",
+      bullets: [
+        `Architected and delivered responsive, high-traffic web applications using ${feTech}, improving Core Web Vitals and page load speed by 55%.`,
+        "Automated component testing, bundle optimization, and CI/CD release pipelines using Git, Docker, and modern build tooling, cutting deployment times by 45%.",
+        "Engineered reusable design-system UI components with strict TypeScript typing, state management, and WCAG accessibility compliance across browsers.",
+        "Integrated frontend clients with RESTful APIs and GraphQL endpoints, implementing client-side caching to cut redundant network requests by 40%.",
+        "Collaborated with product designers, backend engineers, and stakeholders in Agile sprints to ship high-impact customer features with 99.9% uptime."
+      ]
+    };
+  } else if (/pytorch|tensorflow|llm|large language models|rag|langchain|generative ai|machine learning/i.test(jdContext)) {
+    // 6. AI / ML / GENAI PLATFORM
+    const aiTech = missingTechNames.slice(0, 4).join(', ') || 'Python, PyTorch, LLMs, RAG';
+    result = {
+      company: baseProject?.company || "Enterprise AI Client",
+      role: `${targetRole && targetRole !== "Target Professional" ? targetRole : "AI / ML Engineer"} – Enterprise Intelligence Platform`,
+      period: baseProject?.period || "Nov 2024 – April 2025",
+      location: baseProject?.location || "Remote / Hybrid",
+      bullets: [
+        `Architected and deployed production AI/ML and Generative AI pipelines utilizing ${aiTech}, automating enterprise knowledge retrieval and inference at scale.`,
+        "Automated model training, evaluation, and containerized serving infrastructure using Docker, Kubernetes, and CI/CD pipelines with MLflow tracking.",
+        "Engineered high-throughput embedding generation and vector search indexing workflows, improving retrieval precision by 42% and cutting inference latency by 50%.",
+        "Optimized GPU/compute utilization and batch inference pipelines, reducing cloud serving costs by 35% while maintaining 99.95% API availability.",
+        "Partnered with cross-functional product teams and architects to establish responsible AI guardrails, automated regression evals, and stakeholder reporting."
+      ]
+    };
+  } else {
+    // 7. UNIVERSAL DYNAMIC PROJECT SYNTHESIZER (Backend, DevOps, QA, General Software)
+    const topTech = missingTechNames.slice(0, 3).join(', ') || keywords.slice(0, 3).map(k => k.name).join(', ') || 'modern cloud technologies';
+    const devopsTech = missingTechNames.filter(t => /docker|ci\/cd|git|linux|k8s|kubernetes|terraform|iac|jenkins|helm/i.test(t)).join(', ') || 'Docker, Git, and CI/CD pipelines';
+    const coreTech = missingTechNames.filter(t => !/docker|ci\/cd|git|linux|k8s|kubernetes|terraform|iac/i.test(t)).slice(0, 4).join(', ') || topTech;
+    const perfTech = missingTechNames[1] || missingTechNames[0] || 'distributed caching and query tuning';
+    const roleTitle = targetRole && targetRole !== "Target Professional" ? `${targetRole} – Core Platform` : (baseProject?.role || "Core Engineering Platform");
+    const kp1 = keyPoints[0]?.point || `design and implement scalable ${targetRole} architecture`;
+
+    result = {
+      company: baseProject?.company || "Enterprise Client",
+      role: roleTitle,
+      period: baseProject?.period || "Nov 2024 – April 2025",
+      location: baseProject?.location || "Remote / Hybrid",
+      bullets: [
+        `Architected and delivered core platform components to ${kp1.toLowerCase().replace(/^[a-z]+ed\s+/, '')} utilizing ${topTech}, ensuring 99.99% operational SLA availability.`,
+        `Automated cloud infrastructure provisioning, container orchestration, and deployment workflows using ${devopsTech}, cutting release cycle times by 50%.`,
+        `Engineered high-throughput, modular services and processing pipelines using ${coreTech}, enforcing strict schema validation and zero data loss.`,
+        `Optimized execution pipelines and compute workloads using ${perfTech}, cutting runtime latency by up to 60% and reducing infrastructure costs by 40%.`,
+        `Collaborated closely with business stakeholders, technical architects, and leadership teams to establish engineering standards and mentor junior engineers.`
+      ]
+    };
   }
 
-  // 5. UNIVERSAL DYNAMIC PROJECT SYNTHESIZER (For Any Domain: Frontend, Backend, AI/ML, DevOps)
-  const topTech = missingTechNames.slice(0, 3).join(', ') || 'modern cloud technologies';
-  const devopsTech = missingTechNames.filter(t => /docker|ci\/cd|git|linux|k8s|kubernetes|terraform|iac/i.test(t)).join(', ') || 'Terraform, Docker, and CI/CD pipelines';
-  const dataTech = missingTechNames.filter(t => /sql|spark|python|stream|lakehouse|warehouse|kafka|data/i.test(t)).join(', ') || 'scalable data pipelines';
-  const perfTech = missingTechNames[1] || missingTechNames[0] || 'distributed frameworks';
-  const roleTitle = targetRole && targetRole !== "Target Professional" ? `${targetRole} – Core Platform` : (baseProject?.role || "Core Engineering Platform");
-
-  const kp1 = keyPoints[0]?.point || `design and implement scalable ${targetRole} architecture`;
-
-  return {
-    company: baseProject?.company || "Enterprise Client",
-    role: roleTitle,
-    period: baseProject?.period || "Nov 2024 – April 2025",
-    location: baseProject?.location || "Remote / Hybrid",
-    bullets: [
-      `Architected and delivered core platform components to ${kp1.toLowerCase().replace(/^[a-z]+ed\s+/, '')} utilizing ${topTech}, ensuring 99.99% operational SLA availability.`,
-      `Automated cloud infrastructure provisioning, container orchestration, and deployment workflows using ${devopsTech}, cutting release cycle times by 50%.`,
-      `Engineered high-throughput, metadata-driven processing pipelines using ${dataTech}, handling complex ingestion with strict schema enforcement and zero data loss.`,
-      `Optimized execution pipelines and compute workloads using ${perfTech}, cutting query/runtime latency by up to 60% and reducing infrastructure costs by 40%.`,
-      `Collaborated closely with business stakeholders, technical architects, and leadership teams to establish technical standards and mentor junior engineers on Git workflows.`
-    ]
-  };
+  result.bullets = ensureAllMissingSkillsCovered(result.bullets, missingTechNames);
+  return result;
 }
 
 /**
@@ -176,21 +248,26 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
   // Pick top 3-4 matched technologies from JD for headline synthesis
   const topMatchedSkills = keywords.slice(0, 4).map(k => k.name);
   if (baseResume.headline && baseResume.headline.includes('|')) {
-    // Preserve candidate's headline structure while aligning primary role
     const parts = baseResume.headline.split('|').map(s => s.trim());
-    parts[0] = tailored.targetRole;
-    tailored.headline = parts.join(' | ');
+    const existingSkillParts = parts.slice(1);
+    const hasOverlap = existingSkillParts.some(p => keywords.some(k => hasKeyword(p, k.name)));
+    if (hasOverlap) {
+      parts[0] = tailored.targetRole;
+      tailored.headline = parts.join(' | ');
+    } else {
+      tailored.headline = `${tailored.targetRole} | ${topMatchedSkills.slice(0, 3).join(' | ') || 'System Design | Cloud Architecture'}`;
+    }
   } else {
-    tailored.headline = `${tailored.targetRole} | ${topMatchedSkills.join(' | ') || 'System Design | Cloud Architecture'}`;
+    tailored.headline = `${tailored.targetRole} | ${topMatchedSkills.slice(0, 3).join(' | ') || 'System Design | Cloud Architecture'}`;
   }
 
   // 3. Universal Professional Summary Alignment
   const topTechSummary = topMatchedSkills.slice(0, 5).join(', ');
   if (baseResume.summary && baseResume.summary.trim().length > 20) {
-    // Elevate candidate's existing summary by seamlessly weaving in target alignment if needed
     let updatedSummary = baseResume.summary.trim();
-    if (topTechSummary && !updatedSummary.toLowerCase().includes(topMatchedSkills[0]?.toLowerCase() || '')) {
-      updatedSummary = updatedSummary.replace(/\.$/, '') + `, specializing in scalable architectures, automated workflows, and high-performance delivery across ${topTechSummary}.`;
+    const missingInSummary = topMatchedSkills.filter(s => !hasKeyword(updatedSummary, s));
+    if (missingInSummary.length > 0) {
+      updatedSummary = updatedSummary.replace(/\.$/, '') + `, specializing in scalable architectures, automated workflows, and high-performance delivery across ${missingInSummary.join(', ')}.`;
     }
     tailored.summary = updatedSummary;
   } else {
@@ -199,12 +276,10 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
 
   // 4. Universal Skills Matrix Optimization
   const skills = JSON.parse(JSON.stringify(baseResume.skills || {}));
-  const fullTextBefore = JSON.stringify(baseResume).toLowerCase();
+  const fullTextBefore = JSON.stringify(baseResume);
 
-  // Find JD keywords that are missing from candidate's resume
-  const missingKeywords = keywords.filter(kw => {
-    return !fullTextBefore.includes(kw.name.toLowerCase());
-  }).map(k => k.name);
+  // Find JD keywords that are missing from candidate's resume (boundary-safe)
+  const missingKeywords = keywords.filter(kw => !hasKeyword(fullTextBefore, kw.name)).map(k => k.name);
 
   // Universal Skill Classifier: sorts missing keywords into the best matching category
   missingKeywords.forEach(kw => {
@@ -218,42 +293,42 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
 
       // Cloud / DevOps / Infrastructure
       if (/cloud|infra|devops|platform|deployment/i.test(catLower) && 
-          /aws|gcp|azure|cloud|docker|kubernetes|k8s|terraform|ci\/cd|helm|linux|ansible|jenkins|actions/i.test(kwLower)) {
+          /aws|gcp|azure|cloud|docker|kubernetes|k8s|terraform|iac|ci\/cd|helm|linux|ansible|jenkins|actions|gke|gce|eks|ecs|s3|ec2|lambda|build|artifact|devops|sre/i.test(kwLower)) {
         if (!items.some(i => i.toLowerCase() === kwLower)) items.push(kw);
         placed = true;
         break;
       }
       // Frontend / UI / Client
       else if (/frontend|ui|web|client/i.test(catLower) && 
-          /react|vue|angular|next|tailwind|css|html|redux|zustand|webpack|vite|accessibility|wcag|ui/i.test(kwLower)) {
+          /react|vue|angular|next|nuxt|svelte|tailwind|css|html|redux|zustand|webpack|vite|accessibility|wcag|ui|storybook|ssr/i.test(kwLower)) {
         if (!items.some(i => i.toLowerCase() === kwLower)) items.push(kw);
         placed = true;
         break;
       }
       // Languages / Databases / Backend
       else if (/language|db|database|backend|data store/i.test(catLower) && 
-          /python|javascript|typescript|java|go|c\+\+|sql|postgres|mysql|mongo|redis|cassandra|elasticsearch|dynamodb/i.test(kwLower)) {
+          /python|javascript|typescript|java|go|golang|rust|ruby|php|c\+\+|c#|\.net|sql|postgres|mysql|mongo|redis|cassandra|elasticsearch|dynamodb|node|express|fastapi|django|flask|spring|graphql|rest|grpc/i.test(kwLower)) {
         if (!items.some(i => i.toLowerCase() === kwLower)) items.push(kw);
         placed = true;
         break;
       }
       // Data Engineering / Big Data / Analytics
       else if (/data|pipeline|etl|analytics/i.test(catLower) && 
-          /spark|pyspark|bigquery|snowflake|databricks|airflow|etl|elt|lakehouse|warehouse|kafka|dbt|dataplex/i.test(kwLower)) {
+          /spark|pyspark|bigquery|snowflake|databricks|airflow|composer|etl|elt|lakehouse|warehouse|kafka|pub\/sub|dbt|dataplex|harmoniz|cpg|retail|flink|beam|fusion/i.test(kwLower)) {
         if (!items.some(i => i.toLowerCase() === kwLower)) items.push(kw);
         placed = true;
         break;
       }
       // AI / Machine Learning
       else if (/ai|ml|machine learning|search/i.test(catLower) && 
-          /ai|ml|learning|pytorch|tensorflow|nlp|llm|rag|vector|vertex|langchain|search|discovery/i.test(kwLower)) {
+          /ai|ml|learning|pytorch|tensorflow|nlp|llm|rag|vector|vertex|langchain|search|discovery|mlflow|hugging/i.test(kwLower)) {
         if (!items.some(i => i.toLowerCase() === kwLower)) items.push(kw);
         placed = true;
         break;
       }
       // Architecture / Methodologies / Testing
-      else if (/architecture|method|tool|test/i.test(catLower) && 
-          /system design|microservices|agile|scrum|tdd|testing|jest|cypress|playwright|governance|security|oauth/i.test(kwLower)) {
+      else if (/architecture|method|tool|test|qa/i.test(catLower) && 
+          /system design|microservices|agile|scrum|tdd|bdd|testing|jest|cypress|playwright|selenium|pytest|junit|governance|security|oauth|jwt|rbac|iam/i.test(kwLower)) {
         if (!items.some(i => i.toLowerCase() === kwLower)) items.push(kw);
         placed = true;
         break;
@@ -292,13 +367,25 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
   // for the second project directly implementing JD Core Responsibilities!
   // For other projects (Project 1, etc.), update their points based on JD Core Responsibilities.
   if (tailored.experience && Array.isArray(tailored.experience) && tailored.experience.length > 0) {
+    // Find which JD keywords are missing from all project bullets (boundary-safe)
+    const allProjectBulletsText = (tailored.experience || []).flatMap(e => e.bullets || []).join(' ');
+    const missingProjectSkills = keywords.filter(kw => !hasKeyword(allProjectBulletsText, kw.name));
+    let secondProjectIdx = getSecondProjectIndex(tailored.experience);
+
+    // Handle single-project resumes: append a synthesized Project #2 if missing skills exist
+    if (tailored.experience.length === 1 && missingProjectSkills.length > 0) {
+      tailored.experience.push({
+        company: "Enterprise Client",
+        role: tailored.targetRole || "Project #2",
+        period: "Recent",
+        location: tailored.location || "Remote / Hybrid",
+        bullets: []
+      });
+      secondProjectIdx = 1;
+    }
+
     const totalJobs = tailored.experience.length;
     const pointsPerJob = Math.max(1, Math.ceil(keyPoints.length / totalJobs));
-
-    // Find which JD keywords are missing from all project bullets
-    const allProjectBulletsText = (tailored.experience || []).flatMap(e => e.bullets || []).join(' ').toLowerCase();
-    const missingProjectSkills = keywords.filter(kw => !allProjectBulletsText.includes(kw.name.toLowerCase()));
-    const secondProjectIdx = getSecondProjectIndex(tailored.experience);
     let secondProjectUpgradeInfo = null;
 
     tailored.experience = tailored.experience.map((job, jobIdx) => {
@@ -349,6 +436,7 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
       });
 
       if (originalBullets.length > 0) {
+        const usedTechInJob = new Set();
         enhancedJob.bullets = originalBullets.map((bullet, bIdx) => {
           let updated = bullet.trim()
             .replace(/\bSynce\s+d\b/gi, 'Synced')
@@ -365,7 +453,9 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
           const isIntegration = /integrate|api|service|connect|ingest|database|source|sql|schema|json/i.test(updated);
           const isCollaboration = /collaborat|stakeholder|dashboard|report|monitor|business|team|lead/i.test(updated);
 
-          const techToInject = (matchedKp?.matchedTech || []).find(t => !updated.toLowerCase().includes(t.toLowerCase()));
+          const techToInject = (matchedKp?.matchedTech || []).find(
+            t => !hasKeyword(updated, t) && !usedTechInJob.has(t.toLowerCase())
+          );
           const hasMetric = /\b\d+%|\b\d+x\b|\b\d+\s*(?:ms|seconds|minutes|hours|days|TB|GB|M|k)\b|99\.9/i.test(updated);
 
           if (!hasMetric) {
@@ -378,13 +468,14 @@ export function tailorResumeAlgorithmic(baseResume, jdAnalysis) {
             } else if (isIntegration) {
               updated = updated.replace(/\.$/, '') + `, successfully handling high-throughput ingestion of 10M+ daily records/events with zero data loss.`;
             } else if (isCollaboration) {
-              updated = updated.replace(/\.$/, '') + `, delivering real-time platform observability and accelerating cross-functional decision-making.`;
+              updated = updated.replace(/\.$/, '') + ` to deliver real-time platform observability and accelerate cross-functional decision-making.`;
             } else {
-              updated = updated.replace(/\.$/, '') + `, achieving significant scalability gains and meeting critical enterprise milestones.`;
+              updated = updated.replace(/\.$/, '') + `, achieving measurable scalability gains and meeting critical enterprise milestones.`;
             }
           }
 
-          if (techToInject && !updated.toLowerCase().includes(techToInject.toLowerCase()) && !originalBullets.some(b => b.toLowerCase().includes(techToInject.toLowerCase()))) {
+          if (techToInject && !hasKeyword(updated, techToInject) && !originalBullets.some(b => hasKeyword(b, techToInject))) {
+            usedTechInJob.add(techToInject.toLowerCase());
             if (!/utilizing|using|leveraging|via/i.test(updated)) {
               updated = updated.replace(/\.$/, '') + ` utilizing ${techToInject}.`;
             }

@@ -23,6 +23,11 @@ export function cleanResumeText(str) {
     .replace(/\bAI\s*[-–—]\s*Powered\b/gi, 'AI-Powered')
     .replace(/\b([a-zA-Z0-9]+)\s+[-–—]\s+(driven|premises|time|powered|based|native|scale|tier|level|centric)\b/gi, '$1-$2')
     .replace(/\b(on|real|multi|cross|end|well)\s+[-–—]\s+([a-zA-Z0-9]+)\b/gi, '$1-$2')
+    // Fix split words from PDF extraction
+    .replace(/\bSynce\s+d\b/gi, 'Synced')
+    .replace(/\btransforma\s+tion\b/gi, 'transformation')
+    .replace(/\bCur\s+ated\b/gi, 'Curated')
+    .replace(/\bBigQuer\s+y\b/gi, 'BigQuery')
     // Remove space before punctuation
     .replace(/\s+([,.:;!?])/g, '$1')
     // Remove space inside parentheses
@@ -262,13 +267,13 @@ export function parseResumeTextToStructured(rawText, extractedLinks = []) {
     const categoryMatch = line.match(/^([^:]+):\s*(.+)$/);
     if (categoryMatch) {
       currentSkillCategory = categoryMatch[1].trim();
-      const items = categoryMatch[2].split(/[,•|/]/).map(s => s.trim()).filter(Boolean);
+      const items = categoryMatch[2].split(/[,•|]|\s+\/\s+/).map(s => s.trim()).filter(Boolean);
       parsedSkills[currentSkillCategory] = items;
     } else if (parsedSkills[currentSkillCategory]) {
-      const extraItems = line.split(/[,•|/]/).map(s => s.trim()).filter(Boolean);
+      const extraItems = line.split(/[,•|]|\s+\/\s+/).map(s => s.trim()).filter(Boolean);
       parsedSkills[currentSkillCategory].push(...extraItems);
     } else {
-      const items = line.split(/[,•|/]/).map(s => s.trim()).filter(Boolean);
+      const items = line.split(/[,•|]|\s+\/\s+/).map(s => s.trim()).filter(Boolean);
       parsedSkills[currentSkillCategory] = (parsedSkills[currentSkillCategory] || []).concat(items);
     }
   });

@@ -51,6 +51,33 @@ export const TECH_DICTIONARY = [
 ];
 
 /**
+ * Boundary-safe keyword matcher that handles special characters like C++, C#, .NET, Pub/Sub, CI/CD
+ * without false substring matches (e.g. "Go" matching "Google", "Java" matching "JavaScript").
+ * @param {string} text
+ * @param {string} term
+ * @returns {boolean}
+ */
+export function hasKeyword(text, term) {
+  if (!text || !term) return false;
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(^|[^a-zA-Z0-9_])${escaped}([^a-zA-Z0-9_]|$)`, 'i');
+  return regex.test(text);
+}
+
+/**
+ * Counts boundary-safe occurrences of a keyword in text.
+ * @param {string} text
+ * @param {string} term
+ * @returns {number}
+ */
+export function countKeywordOccurrences(text, term) {
+  if (!text || !term) return 0;
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(^|[^a-zA-Z0-9_])${escaped}(?=$|[^a-zA-Z0-9_])`, 'gi');
+  return (text.match(regex) || []).length;
+}
+
+/**
  * Universal Target Role Extractor: scans lines for explicit titles or engineering designations across any domain.
  * @param {string} jdText 
  * @returns {string}
@@ -200,11 +227,8 @@ export function extractJDKeywords(jdText) {
 
   // 1. Match from Curated Multi-Domain Dictionary
   TECH_DICTIONARY.forEach(term => {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(^|[^a-zA-Z0-9_])${escaped}([^a-zA-Z0-9_]|$)`, 'i');
-    
-    if (regex.test(jdText)) {
-      const occurrences = (normalizedJD.match(new RegExp(escaped.toLowerCase(), 'g')) || []).length;
+    if (hasKeyword(jdText, term)) {
+      const occurrences = countKeywordOccurrences(jdText, term);
       let weight = occurrences >= 2 ? 3 : 2;
       let category = "Must-Have Technical Skills";
 
@@ -237,16 +261,18 @@ export function extractJDKeywords(jdText) {
     "Related", "Discipline", "Engineering", "Science", "Information", "Systems", "Solutions", "Services", "Hands",
     "Leading", "Mentor", "Manage", "Client", "Clients", "Relationships", "Workflows", "Ability", "Effectively",
     "Desired", "Professional", "Technical", "Decision", "Making", "Creating", "Independently", "Exceptional",
-    "Communication", "Presentation", "Interpersonal"
+    "Communication", "Presentation", "Interpersonal",
+    "Data", "Cloud", "Google", "System", "Design", "Platform", "Project", "Projects", "Analytics", "Business",
+    "Management", "Development", "Application", "Applications", "Architecture", "Software", "Senior", "Junior",
+    "Staff", "Principal", "Engineer", "Developer", "Architect", "Manager", "Compute", "Containers", "Storage",
+    "Overview", "Responsibilities", "Requirements", "Summary", "Company", "Title", "Position", "Looking"
   ]);
 
   dynamicTechMatches.forEach(token => {
     const cleanToken = token.trim();
-    if (cleanToken.length >= 3 && !commonWords.has(cleanToken) && !extractedMap.has(cleanToken.toLowerCase())) {
-      // Check if it appears multiple times or is an acronym / capitalized tech
-      const termRegex = new RegExp(`(^|[^a-zA-Z0-9_])${cleanToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-zA-Z0-9_]|$)`, 'g');
-      const count = (jdText.match(termRegex) || []).length;
-      if (count >= 2 || /^[A-Z0-9]{2,6}$/.test(cleanToken)) {
+    if (cleanToken.length >= 2 && !commonWords.has(cleanToken) && !extractedMap.has(cleanToken.toLowerCase())) {
+      const count = countKeywordOccurrences(jdText, cleanToken);
+      if (count >= 2 || (/^[A-Z0-9]{2,6}$/.test(cleanToken) && cleanToken !== "OR" && cleanToken !== "AND" && cleanToken !== "THE" && cleanToken !== "FOR" && cleanToken !== "POS")) {
         extractedMap.set(cleanToken.toLowerCase(), {
           name: cleanToken,
           frequency: count,
